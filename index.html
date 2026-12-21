@@ -1794,7 +1794,8 @@ async function loadSdk() {
     const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
     const [a, au, fs] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
     const cfg = savedCfg() || CFG_DEFAULT; const app = a.getApps().length ? a.getApp() : a.initializeApp(cfg);
-    S.auth = au.initializeAuth(app, { persistence: au.inMemoryPersistence }); // لا تُحفظ الجلسة أبداً: كلمة السر مطلوبة في كل فتح S.db = fs.getFirestore(app);
+    S.auth = au.initializeAuth(app, { persistence: au.inMemoryPersistence });
+    S.db = fs.getFirestore(app); /* الجلسة لا تُحفظ: كلمة السر مطلوبة في كل فتح */
     S.fb = { ...fs, signOut: au.signOut, onAuthStateChanged: au.onAuthStateChanged, signInWithEmailAndPassword: au.signInWithEmailAndPassword };
   })();
   try { await FB_PROMISE; } catch (e) { FB_PROMISE = null; throw e; }
