@@ -1585,11 +1585,16 @@ VIEWS.official = {
     if (!canPage('official')) return html`<div class="empty">هذه الصفحة للـ Super Admin فقط.</div>`;
     await loadCols(['users']); const users = S.col.users; const off = users.find(u => u.official === true);
     const known = users.map(u => +toDate(u.createdAt)).filter(Boolean); const first = known.length ? Math.min(...known) : Date.now();
-    const def = new Date(Math.min(first - 864e5, +new Date(2026, 0, 1))); const iso = def.toISOString().slice(0, 16);
+    // 5 ديسمبر 2026، قبل أول حساب بساعات قليلة (إن كان أول حساب معروفاً في ذلك اليوم)
+    const f0 = new Date(first); const sameDay = known.length && f0.getFullYear() === 2026 && f0.getMonth() === 11 && f0.getDate() === 5;
+    const def = sameDay ? new Date(first - 3 * 36e5) : new Date(2026, 11, 5, 8, 0);
+    const iso = new Date(+def - def.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
     let hist = []; try { hist = (await DB.list('official_broadcasts', { limit: 20, orderBy: 'at', dir: 'desc' })).docs; } catch { }
     const targets = users.filter(u => !u.official && u.id !== off?.id);
     return html`<div class="hero" style="margin-bottom:16px"><h2>الحساب الرسمي «تواصل»</h2><p>حساب موثّق بشارة التوثيق، اسمه يتبدّل مع لغة التطبيق (تواصل / Tawasul)، يُرسل منه إعلان المميزات الجديدة لكل المستخدمين. المستخدمون لا يستطيعون الرد عليه.</p></div>
-    ${off ? html`<div class="card"><div class="hd"><h3>الحساب جاهز</h3></div><div class="bd"><dl class="kv"><dt>المعرّف</dt><dd class="mono sm" style="word-break:break-all">${off.id}</dd><dt>تاريخ إنشائه المعروض</dt><dd>${fmtDT(off.createdAt)}</dd><dt>التوثيق</dt><dd><span class="pill good">موثّق</span></dd></dl></div></div>
+    ${off ? html`<div class="card"><div class="hd"><h3>الحساب جاهز</h3></div><div class="bd"><dl class="kv"><dt>المعرّف</dt><dd class="mono sm" style="word-break:break-all">${off.id}</dd><dt>تاريخ إنشائه المعروض</dt><dd>${fmtDT(off.createdAt)}</dd><dt>التوثيق</dt><dd><span class="pill good">موثّق</span></dd></dl>
+      <div class="field" style="margin-top:12px"><label class="fl" for="od">تعديل تاريخ الإنشاء المعروض</label><input class="f ltr" id="od" type="datetime-local" value="${iso}"></div>
+      <div class="row"><button class="btn" data-act="offdate" data-id="${off.id}">حفظ التاريخ</button></div></div></div>
     <div class="sect">إرسال إعلان <small>يصل كرسالة من «تواصل» إلى ${fmt(targets.length)} مستخدماً</small></div>
     <div class="card"><div class="bd">
       <div class="field"><label class="fl" for="ba">النص بالعربية</label><textarea class="f" id="ba" rows="4" placeholder="مثال: جديد في تواصل: ..."></textarea></div>
@@ -1600,9 +1605,13 @@ VIEWS.official = {
       <p class="faint sm" style="line-height:1.9">كل مستخدم يرى النص بلغة تطبيقه. إن تركت لغة فارغة يُستعمل النص الإنجليزي ثم العربي. لا إشعار خارجي بلا خادم: يرونها عند فتح التطبيق.</p></div></div>
     <div class="sect">آخر الإعلانات</div>
     <div class="card"><div class="bd">${hist.length ? hist.map(h => html`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="sm mut">${fmtDT(h.at)} · ${fmt(h.count || 0)} مستلماً</div><div>${h.ar || h.en || ''}</div></div>`) : html`<div class="mut">لا إعلانات بعد.</div>`}</div></div>`
-    : html`<div class="card"><div class="hd"><h3>إنشاء الحساب الرسمي</h3></div><div class="bd">
+    : html`<div class="card"><div class="hd"><h3>اعتماد حساب موجود كحساب رسمي</h3></div><div class="bd">
+      <p>إن كان حساب «تواصل» موجوداً أصلاً في التطبيق فاخترْه هنا. يُفعَّل عليه التوثيق والشعار والاسم بحسب اللغة وتاريخ الإنشاء أدناه.</p>
+      <div class="field"><label class="fl" for="oa">الحساب</label><select class="f" id="oa">${users.slice().sort((a, b) => (/تواصل|tawasul/i.test(b.name || '') ? 1 : 0) - (/تواصل|tawasul/i.test(a.name || '') ? 1 : 0)).map(u => html`<option value="${u.id}">${u.name || u.id} — ${u.phone || u.email || u.id.slice(0, 8)}</option>`)}</select></div>
+      <div class="field"><label class="fl" for="od">تاريخ الإنشاء المعروض</label><input class="f ltr" id="od" type="datetime-local" value="${iso}"></div>
+      <div class="row"><button class="btn pri" data-act="offadopt">اعتماد كحساب رسمي</button></div></div></div>
+    <div class="card" style="margin-top:16px"><div class="hd"><h3>أو إنشاء حساب رسمي جديد</h3></div><div class="bd">
       <p>يُنشأ حساب دخول في Firebase بكلمة سر عشوائية لا يعرفها أحد (لن تحتاجها: الإرسال يتم من هذه اللوحة بصلاحية Super Admin). يظهر في التطبيق باسم «تواصل» وشعار التطبيق وشارة التوثيق.</p>
-      <div class="field"><label class="fl" for="od">تاريخ إنشاء الحساب (أقدم من أول مستخدم)</label><input class="f ltr" id="od" type="datetime-local" value="${iso}"></div>
       <div class="row"><button class="btn pri" data-act="offmake">إنشاء الحساب الرسمي</button></div></div></div>`}`;
   },
 };
@@ -1641,6 +1650,13 @@ A.bsend = async el => {
   try { await DB.add('official_broadcasts', { ...i18n, count: n, at: new Date(), by: S.user.email }); } catch { }
   toast(bad ? `أُرسل ${n} وفشل ${bad}` : `أُرسلت لـ ${n} مستخدماً`, bad ? 'warn' : 'good'); S.route = ''; route();
 };
+
+A.offadopt = async () => {
+  const id = $('#oa').value, when = new Date($('#od').value || Date.now());
+  if (!await confirmBox({ title: 'اعتماد هذا الحساب كحساب رسمي؟', text: 'سيظهر في التطبيق بالاسم حسب اللغة، وبشعار التطبيق وشارة التوثيق، ولن يستقبل ردوداً.', yes: 'اعتماد' })) return;
+  try { await DB.set('users/' + id, { name: 'تواصل', official: true, verified: true, about: 'الحساب الرسمي لتطبيق تواصل', photoUrl: '', showLastSeen: false, readReceipts: false, createdAt: when }, true); S.loaded = {}; S.route = ''; await route(); toast('اعتُمد الحساب الرسمي', 'good'); } catch (x) { toast(x.message, 'bad'); }
+};
+A.offdate = async el => { try { await DB.set('users/' + el.dataset.id, { createdAt: new Date($('#od').value) }, true); S.loaded = {}; S.route = ''; await route(); toast('حُفظ التاريخ', 'good'); } catch (x) { toast(x.message, 'bad'); } };
 
 /* ============ محرر المستند (JSON) ============ */
 const topCol = p => String(p).split('/')[0];
