@@ -772,7 +772,7 @@ function shell() {
       <nav class="nav" id="nav"></nav>
       <div class="foot">
         <div class="mode"><i class="dot ${demo ? 'demo' : 'on'}"></i><span>${demo ? 'وضع تجريبي (بيانات وهمية)' : 'متصل بقاعدة البيانات'}</span></div>
-        <div class="mut sm ltr" id="acct" style="word-break:break-all">${S.user?.email || ''}</div>
+        <div class="mut sm ltr" id="acct" style="word-break:break-all">${S.user?.email || ''}</div><div><span class="pill ${S.role === 'super' ? 'good' : ''}">${roleName(S.role)}</span></div>
         <div class="row"><button class="btn sm" data-act="theme">${ic('moon')}الثيم</button><button class="btn sm" data-act="logout">${ic('logout')}خروج</button></div>
       </div></aside>
     <main class="main"><header class="top"><button class="btn ico menu-btn" data-act="menu">${ic('menu')}</button><h1 id="ttl"></h1>
@@ -783,7 +783,7 @@ function shell() {
   paintNav(); meter();
 }
 function paintNav() {
-  $('#nav').innerHTML = H(html`${NAV.map(n => n.sec ? html`<h6>${n.sec}</h6>` : html`<a data-go="${n.id}" class="${S.route === n.id ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span>${n.c && S.loaded[n.id] ? html`<span class="cnt">${fmt(n.c())}</span>` : ''}</a>`)}`);
+  $('#nav').innerHTML = H(html`${NAV.filter(n => n.sec || canPage(n.id)).map(n => n.sec ? html`<h6>${n.sec}</h6>` : html`<a data-go="${n.id}" class="${S.route === n.id ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span>${n.c && S.loaded[n.id] ? html`<span class="cnt">${fmt(n.c())}</span>` : ''}</a>`)}`);
 }
 function meter() { const m = $('#meter'); if (m) m.innerHTML = H(html`<span class="ltr">${fmt(S.reads)}</span> قراءة · <span class="ltr">${fmt(S.writes)}</span> كتابة`); }
 setInterval(meter, 1500);
@@ -792,7 +792,8 @@ async function route() {
   if (!S.user) return;
   const h = (location.hash || '#/overview').replace(/^#\/?/, '');
   const [r, ...rest] = h.split('/'); const id = rest.join('/');
-  const name = VIEWS[r] ? r : 'overview';
+  let name = VIEWS[r] ? r : 'overview';
+  if (!canPage(name)) { toast('ليست لديك صلاحية لهذه الصفحة', 'warn'); name = 'overview'; }
   const changed = S.route !== name;
   S.route = name; S.params = { id };
   document.body.classList.remove('nav-open');
@@ -1440,7 +1441,8 @@ A.unsave = async el => {
 
 /* قفل تلقائي عند الخمول (15 دقيقة) */
 const IDLE_MS = 15 * 60e3; let lastActive = Date.now();
-['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true }));
+function touchActive() { lastActive = Date.now(); try { sessionStorage.setItem('adm-last', String(lastActive)); } catch { } }
+['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, touchActive, { passive: true }));
 setInterval(async () => {
   if (S.mode !== 'live' || !S.user) return;
   if (Date.now() - lastActive > IDLE_MS) { await A.logout(); showLogin('أُغلقت الجلسة تلقائياً بعد 15 دقيقة بلا نشاط. ادخل من جديد.'); }
@@ -1451,6 +1453,193 @@ let AUTO_T = null;
 A.autor = el => {
   if (AUTO_T) { clearInterval(AUTO_T); AUTO_T = null; el.classList.remove('pri'); toast('أُوقف التحديث التلقائي'); }
   else { AUTO_T = setInterval(() => { if (S.mode === 'live' && !document.hidden) A.reload(); }, 60000); el.classList.add('pri'); toast('تحديث تلقائي كل دقيقة', 'good'); }
+};
+
+/* ============ الأدوار والصلاحيات + الفريق + الحساب الرسمي ============ */
+const ALL_COLS = ['users', 'chats', 'messages', 'stories', 'calls', 'events', 'reports', 'media', 'admin_notes'];
+const COL_AR = { users: 'المستخدمون', chats: 'المحادثات', messages: 'الرسائل', stories: 'القصص', calls: 'المكالمات', events: 'الأحداث', reports: 'البلاغات', media: 'الوسائط', admin_notes: 'ملاحظات الإدارة' };
+const ROLES = {
+  super: { n: 'Super Admin', d: 'تحكّم كامل بكل شيء، وإدارة الفريق والصلاحيات والحساب الرسمي والقواعد.', pages: '*', read: '*', write: '*' },
+  tech: { n: 'المدير التقني', d: 'يقرأ كل البيانات ويعدّل ويحذف ويدير النسخ والتنظيف. لا يدير الفريق ولا القواعد.',
+    pages: ['overview', 'analytics', 'users', 'chats', 'stories', 'calls', 'events', 'reports', 'media', 'explorer', 'backup', 'cleanup'],
+    read: ALL_COLS, write: ALL_COLS },
+  dev: { n: 'مطوّر التطبيق', d: 'قراءة فقط لكل البيانات ما عدا نص الرسائل، مع المستكشف والنسخ الاحتياطي (تصدير). لا تعديل ولا حذف.',
+    pages: ['overview', 'analytics', 'users', 'chats', 'stories', 'calls', 'events', 'reports', 'media', 'explorer', 'backup'],
+    read: ['users', 'chats', 'stories', 'calls', 'events', 'reports', 'media'], write: [] },
+  analyst: { n: 'محلل بيانات', d: 'قراءة إحصائيات المستخدمين والمحادثات (بلا نص الرسائل ولا الوسائط) والتحليلات. لا تعديل.',
+    pages: ['overview', 'analytics', 'users', 'chats', 'stories', 'calls', 'events'],
+    read: ['users', 'chats', 'stories', 'calls', 'events'], write: [] },
+  support: { n: 'مشرف المحتوى والدعم', d: 'يراجع البلاغات والمحادثات والقصص ويحذف المخالف، ويكتب ملاحظات على المستخدمين.',
+    pages: ['overview', 'users', 'chats', 'stories', 'events', 'reports'],
+    read: ['users', 'chats', 'messages', 'stories', 'events', 'reports', 'admin_notes'], write: ['stories', 'events', 'reports', 'messages', 'admin_notes'] },
+};
+const roleName = r => ROLES[r]?.n || r || '—';
+const can = (col, mode = 'read') => { const r = ROLES[S.role]; if (!r) return false; const l = r[mode]; return l === '*' || l.includes(col); };
+const canPage = id => { const r = ROLES[S.role]; if (!r) return false; if (id === 'team' || id === 'official' || id === 'setup') return S.role === 'super'; return r.pages === '*' || r.pages.includes(id); };
+
+/* كل كتابة تمرّ من هنا: الحماية الحقيقية في قواعد Firestore، وهذا لرسالة واضحة فقط */
+['set', 'add', 'del', 'delAll', 'setMany'].forEach(k => {
+  const o = DB[k];
+  DB[k] = function (...a) {
+    if (S.mode === 'live') {
+      const p = String(k === 'setMany' ? (a[0]?.[0]?.path || '') : a[0] || ''); const c = p.split('/');
+      const col = c.length > 2 && c[2] === 'messages' ? 'messages' : c[0];
+      if (!can(col, 'write')) return Promise.reject(Object.assign(new Error(`دورك (${roleName(S.role)}) لا يسمح بالتعديل على «${COL_AR[col] || col}».`), { code: 'permission-denied' }));
+    }
+    return o.apply(this, a);
+  };
+});
+
+NAV.splice(NAV.findIndex(n => n.id === 'setup'), 0,
+  { id: 'team', t: 'الفريق والصلاحيات', i: 'users' },
+  { id: 'official', t: 'الحساب الرسمي', i: 'spark' });
+
+/* ---- القواعد المولَّدة من جدول الأدوار ---- */
+const jsList = a => '[' + a.map(x => `'${x}'`).join(', ') + ']';
+function rolesRules(uid) {
+  const id = uid || 'ضع_معرّفك_هنا';
+  const staff = Object.keys(ROLES).filter(r => r !== 'super');
+  let o = RULES_BASE + `
+    // ===== لوحة الإدارة والأدوار (تُولَّد من اللوحة: لا تعدّلها يدوياً) =====
+    function staffDoc() { return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data; }
+    function hasStaff() { return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && staffDoc().get('active', true) == true; }
+    function staffRole() { return hasStaff() ? staffDoc().role : ''; }
+    function isSuper() { return request.auth != null && (request.auth.uid == '${id}' || staffRole() == 'super'); }
+    match /admins/{aid} {
+      allow read: if isSuper() || (request.auth != null && request.auth.uid == aid);
+      allow write: if isSuper();
+    }
+    match /{path=**} { allow read, write: if isSuper(); }
+`;
+  for (const c of ALL_COLS) {
+    const rr = staff.filter(r => ROLES[r].read.includes(c)), ww = staff.filter(r => ROLES[r].write.includes(c));
+    const rule = [rr.length ? `allow read: if staffRole() in ${jsList(rr)};` : '', ww.length ? `allow write: if staffRole() in ${jsList(ww)};` : ''].filter(Boolean).join(' ');
+    if (!rule) continue;
+    o += c === 'messages' ? `    match /{path=**}/messages/{mid} { ${rule} }\n` : `    match /${c}/{did} { ${rule} }\n`;
+  }
+  return o + `  }\n}\n`;
+}
+adminRules = rolesRules; // تستعملها صفحة «الأمان والإعداد»
+
+/* ---- تحديد دور من سجّل الدخول ---- */
+async function resolveRole(uid) {
+  if (S.mode === 'demo') return 'super';
+  try { const d = await DB.get('admins/' + uid); if (d) { if (d.active !== false && ROLES[d.role]) { S.adminDoc = d; return d.role; } return null; } } catch { }
+  try { await DB.list('admins', { limit: 1 }); return 'super'; } catch { }
+  return null;
+}
+function applyRole() { document.body.classList.toggle('ro', !can('users', 'write')); }
+
+/* ---- صفحة الفريق ---- */
+const V2 = { adm: [] };
+VIEWS.team = {
+  title: 'الفريق والصلاحيات',
+  async render() {
+    if (!canPage('team')) return html`<div class="empty">هذه الصفحة للـ Super Admin فقط.</div>`;
+    let rows = []; try { rows = (await DB.list('admins', { limit: 200 })).docs; } catch (e) { rows = []; }
+    V2.adm = rows;
+    const sel = (id, cur) => html`<select class="f" data-adm-role="${id}">${Object.keys(ROLES).map(r => html`<option value="${r}" ${cur === r ? 'selected' : ''}>${ROLES[r].n}</option>`)}</select>`;
+    return html`<div class="hero" style="margin-bottom:16px"><h2>الفريق والصلاحيات</h2><p>كل عضو يدخل بحسابه ويرى ويفعل ما يسمح به دوره فقط. الحماية الحقيقية في قواعد Firestore، وليست في الواجهة وحدها.</p></div>
+    <div class="card"><div class="hd"><h3>أعضاء الفريق</h3></div><div class="bd" style="overflow-x:auto"><table><thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الحالة</th><th></th></tr></thead><tbody>
+      <tr><td><b>أنت</b> <span class="pill good">Super Admin</span></td><td class="ltr sm mut">${S.user.email || ''}</td><td>Super Admin</td><td><span class="pill good">فعّال</span></td><td></td></tr>
+      ${rows.map(a => html`<tr><td>${a.name || '—'}</td><td class="ltr sm mut">${a.email || ''}</td><td>${sel(a.id, a.role)}</td><td>${a.active === false ? html`<span class="pill bad">موقوف</span>` : html`<span class="pill good">فعّال</span>`}</td>
+        <td style="white-space:nowrap"><button class="btn sm" data-act="admtoggle" data-id="${a.id}">${a.active === false ? 'تفعيل' : 'إيقاف'}</button> <button class="btn sm" data-act="admreset" data-em="${a.email}">إعادة كلمة السر</button> <button class="btn sm bad" data-act="admdel" data-id="${a.id}">إزالة</button></td></tr>`)}
+      ${rows.length ? '' : html`<tr><td colspan="5" class="mut">لا أعضاء بعد. أضف أول عضو من النموذج أدناه.</td></tr>`}</tbody></table></div></div>
+    <div class="card" style="margin-top:16px"><div class="hd"><h3>إضافة عضو جديد</h3></div><div class="bd">
+      <div class="grid2"><div class="field"><label class="fl" for="tn">الاسم</label><input class="f" id="tn" autocomplete="off"></div>
+      <div class="field"><label class="fl" for="te">البريد الإلكتروني</label><input class="f ltr" id="te" type="email" autocomplete="off"></div>
+      <div class="field"><label class="fl" for="tp">كلمة سر مؤقتة (8 أحرف فأكثر)</label><input class="f ltr" id="tp" type="text" autocomplete="off"></div>
+      <div class="field"><label class="fl" for="tr">الدور</label><select class="f" id="tr">${Object.keys(ROLES).filter(r => r !== 'super').map(r => html`<option value="${r}">${ROLES[r].n}</option>`)}<option value="super">Super Admin</option></select></div></div>
+      <div class="row"><button class="btn pri" data-act="admadd">إنشاء الحساب</button></div>
+      <p class="faint sm" style="line-height:1.9">يُنشأ حساب دخول جديد في Firebase. أعطِ العضو بريده وكلمته المؤقتة بوسيلة آمنة، وليغيّرها من «إعادة كلمة السر». يستطيع الدخول للوحة فقط إذا كانت القواعد الجديدة منشورة (من صفحة الأمان والإعداد).</p></div></div>
+    <div class="sect">ماذا يستطيع كل دور؟</div>
+    <div class="card"><div class="bd" style="overflow-x:auto"><table><thead><tr><th>الدور</th><th>الوصف</th><th>الصفحات</th><th>يقرأ</th><th>يعدّل ويحذف</th></tr></thead><tbody>
+      ${Object.keys(ROLES).map(r => { const R = ROLES[r]; const pg = R.pages === '*' ? 'كل الصفحات' : R.pages.map(p => NAV.find(n => n.id === p)?.t || p).join('، '); const rd = R.read === '*' ? 'كل شيء' : R.read.map(c => COL_AR[c]).join('، '); const wr = R.write === '*' ? 'كل شيء' : (R.write.length ? R.write.map(c => COL_AR[c]).join('، ') : '—'); return html`<tr><td><b>${R.n}</b></td><td class="sm">${R.d}</td><td class="sm">${pg}</td><td class="sm">${rd}</td><td class="sm">${wr}</td></tr>`; })}</tbody></table></div></div>`;
+  },
+};
+document.addEventListener('change', async e => {
+  const el = e.target.closest?.('[data-adm-role]'); if (!el) return;
+  try { await DB.set('admins/' + el.dataset.admRole, { role: el.value }, true); toast('تغيّر الدور', 'good'); } catch (x) { toast(x.message, 'bad'); }
+});
+A.admadd = async () => {
+  const name = $('#tn').value.trim(), email = $('#te').value.trim(), pw = $('#tp').value, role = $('#tr').value;
+  if (!name || !email || pw.length < 8) return toast('أكمل الاسم والبريد وكلمة سر من 8 أحرف فأكثر', 'warn');
+  if (S.mode === 'demo') { const id = 'adm' + Date.now(); await DB.set('admins/' + id, { name, email, role, active: true, createdAt: new Date() }); return route(), toast('أُضيف (تجريبي)', 'good'); }
+  try {
+    const sec = S.a.initializeApp(S.cfg, 'sec' + Date.now()); const sa = S.au.getAuth(sec);
+    const r = await S.au.createUserWithEmailAndPassword(sa, email, pw); const uid = r.user.uid;
+    await S.au.signOut(sa);
+    await DB.set('admins/' + uid, { name, email, role, active: true, createdAt: new Date(), createdBy: S.user.uid });
+    S.loaded = {}; S.route = ''; await route(); toast('أُنشئ الحساب ودوره: ' + roleName(role), 'good');
+  } catch (x) { toast(/email-already/.test(x.code || '') ? 'هذا البريد مسجّل مسبقاً. إن كان مستخدماً في التطبيق فاطلب منه UID وأضفه يدوياً من المستكشف في مجموعة admins.' : (x.message || 'فشل'), 'bad'); }
+};
+A.admtoggle = async el => { const a = V2.adm.find(x => x.id === el.dataset.id); await DB.set('admins/' + a.id, { active: a.active === false }, true); S.route = ''; route(); };
+A.admdel = async el => { if (!await confirmBox({ title: 'إزالة العضو؟', text: 'يفقد صلاحية اللوحة فوراً. حساب الدخول نفسه يبقى في Firebase.', yes: 'إزالة', danger: true })) return; await DB.del('admins/' + el.dataset.id); S.route = ''; route(); };
+A.admreset = async el => { try { await S.au.sendPasswordResetEmail(S.auth, el.dataset.em); toast('أُرسل رابط إعادة كلمة السر إلى بريده', 'good'); } catch (x) { toast(x.message, 'bad'); } };
+
+/* ---- الحساب الرسمي ---- */
+const OFFICIAL_EMAIL = 'official@tawasul-app.com';
+VIEWS.official = {
+  title: 'الحساب الرسمي',
+  async render() {
+    if (!canPage('official')) return html`<div class="empty">هذه الصفحة للـ Super Admin فقط.</div>`;
+    await loadCols(['users']); const users = S.col.users; const off = users.find(u => u.official === true);
+    const known = users.map(u => +toDate(u.createdAt)).filter(Boolean); const first = known.length ? Math.min(...known) : Date.now();
+    const def = new Date(Math.min(first - 864e5, +new Date(2026, 0, 1))); const iso = def.toISOString().slice(0, 16);
+    let hist = []; try { hist = (await DB.list('official_broadcasts', { limit: 20, orderBy: 'at', dir: 'desc' })).docs; } catch { }
+    const targets = users.filter(u => !u.official && u.id !== off?.id);
+    return html`<div class="hero" style="margin-bottom:16px"><h2>الحساب الرسمي «تواصل»</h2><p>حساب موثّق بشارة التوثيق، اسمه يتبدّل مع لغة التطبيق (تواصل / Tawasul)، يُرسل منه إعلان المميزات الجديدة لكل المستخدمين. المستخدمون لا يستطيعون الرد عليه.</p></div>
+    ${off ? html`<div class="card"><div class="hd"><h3>الحساب جاهز</h3></div><div class="bd"><dl class="kv"><dt>المعرّف</dt><dd class="mono sm" style="word-break:break-all">${off.id}</dd><dt>تاريخ إنشائه المعروض</dt><dd>${fmtDT(off.createdAt)}</dd><dt>التوثيق</dt><dd><span class="pill good">موثّق</span></dd></dl></div></div>
+    <div class="sect">إرسال إعلان <small>يصل كرسالة من «تواصل» إلى ${fmt(targets.length)} مستخدماً</small></div>
+    <div class="card"><div class="bd">
+      <div class="field"><label class="fl" for="ba">النص بالعربية</label><textarea class="f" id="ba" rows="4" placeholder="مثال: جديد في تواصل: ..."></textarea></div>
+      <div class="field"><label class="fl" for="be">English text</label><textarea class="f" id="be" rows="4" style="direction:ltr;text-align:left"></textarea></div>
+      <div class="field"><label class="fl" for="bs">Texto en español</label><textarea class="f" id="bs" rows="4" style="direction:ltr;text-align:left"></textarea></div>
+      <div class="field"><label class="fl" for="bt">المستلمون</label><select class="f" id="bt"><option value="all">كل المستخدمين</option><option value="new">من لم تصلهم رسالة من الحساب الرسمي بعد</option></select></div>
+      <div class="row"><button class="btn pri" data-act="bsend" data-id="${off.id}">إرسال</button><span class="mut sm" id="bprog"></span></div>
+      <p class="faint sm" style="line-height:1.9">كل مستخدم يرى النص بلغة تطبيقه. إن تركت لغة فارغة يُستعمل النص الإنجليزي ثم العربي. لا إشعار خارجي بلا خادم: يرونها عند فتح التطبيق.</p></div></div>
+    <div class="sect">آخر الإعلانات</div>
+    <div class="card"><div class="bd">${hist.length ? hist.map(h => html`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="sm mut">${fmtDT(h.at)} · ${fmt(h.count || 0)} مستلماً</div><div>${h.ar || h.en || ''}</div></div>`) : html`<div class="mut">لا إعلانات بعد.</div>`}</div></div>`
+    : html`<div class="card"><div class="hd"><h3>إنشاء الحساب الرسمي</h3></div><div class="bd">
+      <p>يُنشأ حساب دخول في Firebase بكلمة سر عشوائية لا يعرفها أحد (لن تحتاجها: الإرسال يتم من هذه اللوحة بصلاحية Super Admin). يظهر في التطبيق باسم «تواصل» وشعار التطبيق وشارة التوثيق.</p>
+      <div class="field"><label class="fl" for="od">تاريخ إنشاء الحساب (أقدم من أول مستخدم)</label><input class="f ltr" id="od" type="datetime-local" value="${iso}"></div>
+      <div class="row"><button class="btn pri" data-act="offmake">إنشاء الحساب الرسمي</button></div></div></div>`}`;
+  },
+};
+A.offmake = async () => {
+  const when = new Date($('#od').value || Date.now());
+  try {
+    let uid;
+    if (S.mode === 'demo') uid = 'official-demo';
+    else {
+      const sec = S.a.initializeApp(S.cfg, 'off' + Date.now()); const sa = S.au.getAuth(sec);
+      const pw = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+      const r = await S.au.createUserWithEmailAndPassword(sa, OFFICIAL_EMAIL, pw); uid = r.user.uid; await S.au.signOut(sa);
+    }
+    await DB.set('users/' + uid, { name: 'تواصل', email: OFFICIAL_EMAIL, official: true, verified: true, about: 'الحساب الرسمي لتطبيق تواصل', photoUrl: '', phone: '', isOnline: false, showLastSeen: false, readReceipts: false, blocked: [], createdAt: when, lastSeen: when });
+    S.loaded = {}; S.route = ''; await route(); toast('أُنشئ الحساب الرسمي', 'good');
+  } catch (x) { toast(/email-already/.test(x.code || '') ? 'البريد الرسمي مسجّل في Firebase مسبقاً. افتح Authentication وانسخ UID له ثم أنشئ مستند users/UID بحقل official=true من المستكشف.' : (x.message || 'فشل'), 'bad'); }
+};
+A.bsend = async el => {
+  const ar = $('#ba').value.trim(), en = $('#be').value.trim(), es = $('#bs').value.trim(); const off = el.dataset.id;
+  if (!ar && !en && !es) return toast('اكتب نصاً واحداً على الأقل', 'warn');
+  const i18n = { ar: ar || en || es, en: en || ar || es, es: es || en || ar };
+  await loadCols(['users']); let users = S.col.users.filter(u => !u.official && u.id !== off);
+  if ($('#bt').value === 'new') { const have = new Set(); try { for (const u of users) { const cid = [off, u.id].sort().join('_'); if (await DB.get('chats/' + cid)) have.add(u.id); } } catch { } users = users.filter(u => !have.has(u.id)); }
+  if (!users.length) return toast('لا مستلمين', 'warn');
+  if (!await confirmBox({ title: `إرسال إلى ${users.length} مستخدماً؟`, text: i18n.ar.slice(0, 160), yes: 'إرسال' })) return;
+  const inc = S.mode === 'live' ? S.fb.increment(1) : 1; let n = 0, bad = 0;
+  for (const u of users) {
+    const cid = [off, u.id].sort().join('_');
+    try {
+      await DB.set('chats/' + cid, { participants: [off, u.id].sort(), lastMessage: i18n.ar, lastI18n: i18n, lastType: 'text', lastSenderId: off, lastMessageTime: new Date(), unread: { [u.id]: inc }, lastRead: { [off]: new Date() } }, true);
+      await DB.add(`chats/${cid}/messages`, { senderId: off, type: 'text', text: i18n.ar, i18n, createdAt: new Date() });
+      n++;
+    } catch { bad++; }
+    $('#bprog').textContent = `أُرسل ${n} من ${users.length}`;
+  }
+  try { await DB.add('official_broadcasts', { ...i18n, count: n, at: new Date(), by: S.user.email }); } catch { }
+  toast(bad ? `أُرسل ${n} وفشل ${bad}` : `أُرسلت لـ ${n} مستخدماً`, bad ? 'warn' : 'good'); S.route = ''; route();
 };
 
 /* ============ محرر المستند (JSON) ============ */
@@ -1794,9 +1983,9 @@ async function loadSdk() {
     const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
     const [a, au, fs] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
     const cfg = savedCfg() || CFG_DEFAULT; const app = a.getApps().length ? a.getApp() : a.initializeApp(cfg);
-    S.auth = au.initializeAuth(app, { persistence: au.inMemoryPersistence });
-    S.db = fs.getFirestore(app); /* الجلسة لا تُحفظ: كلمة السر مطلوبة في كل فتح */
-    S.fb = { ...fs, signOut: au.signOut, onAuthStateChanged: au.onAuthStateChanged, signInWithEmailAndPassword: au.signInWithEmailAndPassword };
+    S.auth = au.initializeAuth(app, { persistence: au.browserSessionPersistence }); S.a = a; S.au = au; S.cfg = cfg;
+    S.db = fs.getFirestore(app); /* الجلسة تبقى عند Refresh فقط، وتُحذف عند إغلاق التبويب أو بعد 15 دقيقة خمول */
+    S.fb = { ...fs, signOut: au.signOut, onAuthStateChanged: au.onAuthStateChanged, signInWithEmailAndPassword: au.signInWithEmailAndPassword, createUserWithEmailAndPassword: au.createUserWithEmailAndPassword };
   })();
   try { await FB_PROMISE; } catch (e) { FB_PROMISE = null; throw e; }
 }
@@ -1815,8 +2004,11 @@ function authMsg(e) {
 }
 async function finishLogin(u) {
   S.mode = 'live'; S.user = { uid: u.uid, email: u.email, name: u.displayName };
+  S.role = await resolveRole(u.uid);
+  if (!S.role) { try { await S.fb.signOut(S.auth); } catch { } S.user = null; S.mode = null; showLogin('هذا الحساب ليس ضمن فريق إدارة اللوحة. اطلب من الـ Super Admin إضافتك.'); return; }
+  applyRole(); touchActive();
   S.loaded = {}; enterApp();
-  try { await DB.list('users', { limit: 1 }); } catch (e) { if (/permission|insufficient/i.test(e?.code + ' ' + e?.message)) { S.denied = true; location.hash = '#/setup'; toast('أكمل خطوات الصلاحيات أولاً', 'warn'); } }
+  if (S.role === 'super') { try { await DB.list('users', { limit: 1 }); } catch (e) { if (/permission|insufficient/i.test(e?.code + ' ' + e?.message)) { S.denied = true; location.hash = '#/setup'; toast('أكمل خطوات الصلاحيات أولاً', 'warn'); } } }
 }
 function enterApp() { shell(); route(); }
 let FAILS = 0, LOCKUNTIL = 0;
@@ -1849,16 +2041,22 @@ A.logcfg = () => {
   } catch (e) { toast('تعذّر القراءة: ' + e.message, 'bad'); }
 };
 A.demo = () => {
-  S.mode = 'demo'; S.user = { uid: 'demo-admin-uid', email: 'demo@example.com' }; DEMO.store.clear(); seedDemo(); S.loaded = {}; S.col = { users: [], chats: [], stories: [], calls: [], events: [], reports: [] };
+  S.mode = 'demo'; S.role = 'super'; S.user = { uid: 'demo-admin-uid', email: 'demo@example.com' }; DEMO.store.clear(); seedDemo(); S.loaded = {}; S.col = { users: [], chats: [], stories: [], calls: [], events: [], reports: [] };
   if (!location.hash || location.hash === '#') location.hash = '#/overview'; enterApp();
 };
 
 /* ============ الإقلاع ============ */
-(function boot() {
-  showLogin();
-  // تنظيف أي جلسة قديمة محفوظة من الإصدارات السابقة
+(async function boot() {
+  $('#root').innerHTML = '<div class="login"><div class="box" style="text-align:center"><div class="logo" style="margin-inline:auto"><img src="' + LOGO + '" alt=""></div><p class="mut">جارٍ التحميل…</p></div></div>';
   try { localStorage.removeItem('adm-auto'); } catch { }
-  try { indexedDB.deleteDatabase('firebaseLocalStorageDb'); } catch { }
+  try {
+    await Promise.race([loadSdk(), new Promise((_, r) => setTimeout(r, 8000))]);
+    const u = await new Promise(res => { const un = S.fb.onAuthStateChanged(S.auth, x => { un(); res(x); }); });
+    let last = 0; try { last = +sessionStorage.getItem('adm-last') || 0; } catch { }
+    if (u && Date.now() - last < IDLE_MS) return finishLogin(u);
+    if (u) await S.fb.signOut(S.auth);
+  } catch { }
+  showLogin();
 })();
 
 
