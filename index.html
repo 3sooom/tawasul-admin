@@ -979,7 +979,9 @@ const I18N = {
  "فشل رفع الملف": "File upload failed",
  "رابط (اختياري)": "Link (optional)",
  "مرفقات (اختياري): فيديو، صور، صوت، أو أي ملف (حتى 25 ميغابايت للملف)": "Attachments (optional): video, images, audio or any file (up to 25 MB each)",
- "المرفقات تصل كرسائل منفصلة قبل النص، والرابط يُضاف أسفل النص ويصير قابلاً للضغط. كل مستخدم يرى النص بلغة تطبيقه. إن تركت لغة فارغة يُستعمل النص الإنجليزي ثم العربي. لا إشعار خارجي بلا خادم: يرونها عند فتح التطبيق.": "Attachments arrive as separate messages before the text; the link is added below the text and is tappable. Each user sees the text in their app language. If a language is left empty, English then Arabic is used. No push notification without a server: they see it when opening the app."
+ "المرفقات تصل كرسائل منفصلة قبل النص، والرابط يُضاف أسفل النص ويصير قابلاً للضغط. كل مستخدم يرى النص بلغة تطبيقه. إن تركت لغة فارغة يُستعمل النص الإنجليزي ثم العربي. لا إشعار خارجي بلا خادم: يرونها عند فتح التطبيق.": "Attachments arrive as separate messages before the text; the link is added below the text and is tappable. Each user sees the text in their app language. If a language is left empty, English then Arabic is used. No push notification without a server: they see it when opening the app.",
+ "تعذّر فتح هذه الصورة. جرّب صورة JPG أو PNG": "Could not open this image. Try a JPG or PNG",
+ "تعذّر قراءة الملف. اختره من \"الملفات\" بدل المعرض وأعد المحاولة": "Could not read the file. Pick it from \"Files\" instead of the gallery and try again"
 };
 const _AR = '\\u0600-\\u06FF';
 const _RE = LANG === 'en' ? new RegExp('(?<![' + _AR + '])(?:' + Object.keys(I18N).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![' + _AR + '])', 'g') : null;
@@ -2433,11 +2435,30 @@ async function putMedia(u8, type, owner, prog = '#stprog') {
   return 'fsmedia://' + await DB.add('media', { chunks: ids, size: u8.length, contentType: type, ownerId: owner, createdAt: now });
 }
 async function shrinkImage(file) {
-  const bmp = await createImageBitmap(file); const k = Math.min(1, 1080 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  // قد يفشل فك بعض الصور (HEIC مثلاً): نجرّب طرقاً بديلة ثم نرفع الأصل كما هو
+  const raw = async () => new Uint8Array(await file.arrayBuffer());
+  let bmp = null;
+  try { bmp = await createImageBitmap(file); } catch {
+    try {
+      const url = URL.createObjectURL(file);
+      bmp = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; });
+    } catch { bmp = null; }
+  }
+  if (!bmp) { if (/^image\/(jpeg|png|webp|gif)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)) return raw(); throw new Error(T('تعذّر فتح هذه الصورة. جرّب صورة JPG أو PNG')); }
+  const w = bmp.naturalWidth || bmp.width, h = bmp.naturalHeight || bmp.height, k = Math.min(1, 1080 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82)); return new Uint8Array(await b.arrayBuffer());
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82)); return b ? new Uint8Array(await b.arrayBuffer()) : raw();
 }
+// نقرأ الملف في الذاكرة فور اختياره، لأن متصفح الجوال قد يسحب الإذن بعد قليل
+document.addEventListener('change', async ev => {
+  const inp = ev.target; if (!inp || inp.type !== 'file' || !['stfile', 'bf'].includes(inp.id) || !inp.files?.length) return;
+  try {
+    const dt = new DataTransfer();
+    for (const f of inp.files) dt.items.add(new File([await f.arrayBuffer()], f.name, { type: f.type, lastModified: f.lastModified }));
+    inp.files = dt.files;
+  } catch { toast(T('تعذّر قراءة الملف. اختره من "الملفات" بدل المعرض وأعد المحاولة'), 'bad'); inp.value = ''; }
+});
 function mediaDuration(file, tag) {
   return new Promise(res => { const m = document.createElement(tag); m.preload = 'metadata'; m.onloadedmetadata = () => res(Math.round((m.duration || 0) * 1000)); m.onerror = () => res(0); m.src = URL.createObjectURL(file); });
 }
