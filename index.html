@@ -981,7 +981,14 @@ const I18N = {
  "مرفقات (اختياري): فيديو، صور، صوت، أو أي ملف (حتى 25 ميغابايت للملف)": "Attachments (optional): video, images, audio or any file (up to 25 MB each)",
  "المرفقات تصل كرسائل منفصلة قبل النص، والرابط يُضاف أسفل النص ويصير قابلاً للضغط. كل مستخدم يرى النص بلغة تطبيقه. إن تركت لغة فارغة يُستعمل النص الإنجليزي ثم العربي. لا إشعار خارجي بلا خادم: يرونها عند فتح التطبيق.": "Attachments arrive as separate messages before the text; the link is added below the text and is tappable. Each user sees the text in their app language. If a language is left empty, English then Arabic is used. No push notification without a server: they see it when opening the app.",
  "تعذّر فتح هذه الصورة. جرّب صورة JPG أو PNG": "Could not open this image. Try a JPG or PNG",
- "تعذّر قراءة الملف. اختره من \"الملفات\" بدل المعرض وأعد المحاولة": "Could not read the file. Pick it from \"Files\" instead of the gallery and try again"
+ "تعذّر قراءة الملف. اختره من \"الملفات\" بدل المعرض وأعد المحاولة": "Could not read the file. Pick it from \"Files\" instead of the gallery and try again",
+ "استعادة حساب رسمي محذوف": "Restore a deleted official account",
+ "إن حذفتَ الحساب الرسمي من اللوحة فقد حُذف ملفه فقط، وبقي حساب الدخول في Firebase. افتح Firebase ثم Authentication ثم Users وانسخ User UID للبريد official@tawasul-app.com والصقه هنا.": "If you deleted the official account from the dashboard, only its profile was deleted; the sign-in account remains in Firebase. Open Firebase, then Authentication, then Users, copy the User UID of official@tawasul-app.com and paste it here.",
+ "استعادة الحساب الرسمي": "Restore official account",
+ "الصق User UID صحيحاً": "Paste a valid User UID",
+ "استُعيد الحساب الرسمي": "Official account restored",
+ "فشلت الاستعادة": "Restore failed",
+ "البريد الرسمي مسجّل في Firebase مسبقاً. استعده من بطاقة «استعادة حساب رسمي محذوف» أسفل الصفحة بنسخ UID من Authentication.": "The official email is already registered in Firebase. Restore it from the “Restore a deleted official account” card below by copying its UID from Authentication."
 };
 const _AR = '\\u0600-\\u06FF';
 const _RE = LANG === 'en' ? new RegExp('(?<![' + _AR + '])(?:' + Object.keys(I18N).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![' + _AR + '])', 'g') : null;
@@ -2348,8 +2355,21 @@ VIEWS.official = {
       <div class="row"><button class="btn pri" data-act="offadopt">اعتماد كحساب رسمي</button></div></div></div>
     <div class="card" style="margin-top:16px"><div class="hd"><h3>أو إنشاء حساب رسمي جديد</h3></div><div class="bd">
       <p>يُنشأ حساب دخول في Firebase بكلمة سر عشوائية لا يعرفها أحد (لن تحتاجها: الإرسال يتم من هذه اللوحة بصلاحية Super Admin). يظهر في التطبيق باسم «تواصل» وشعار التطبيق وشارة التوثيق.</p>
-      <div class="row"><button class="btn pri" data-act="offmake">إنشاء الحساب الرسمي</button></div></div></div>`}`;
+      <div class="row"><button class="btn pri" data-act="offmake">إنشاء الحساب الرسمي</button></div></div></div>
+    <div class="card" style="margin-top:16px"><div class="hd"><h3>استعادة حساب رسمي محذوف</h3></div><div class="bd">
+      <p>إن حذفتَ الحساب الرسمي من اللوحة فقد حُذف ملفه فقط، وبقي حساب الدخول في Firebase. افتح Firebase ثم Authentication ثم Users وانسخ User UID للبريد official@tawasul-app.com والصقه هنا.</p>
+      <div class="field"><label class="fl" for="ouid">User UID</label><input class="f ltr" id="ouid" autocomplete="off" placeholder="UID"></div>
+      <div class="field"><label class="fl" for="od2">تاريخ الإنشاء المعروض</label><input class="f ltr" id="od2" type="datetime-local" value="${iso}"></div>
+      <div class="row"><button class="btn pri" data-act="offrestore">استعادة الحساب الرسمي</button></div></div></div>`}`;
   },
+};
+A.offrestore = async () => {
+  const id = $('#ouid').value.trim(), when = new Date($('#od2').value || Date.now());
+  if (!/^[A-Za-z0-9]{20,40}$/.test(id)) return toast(T('الصق User UID صحيحاً'), 'warn');
+  try {
+    await DB.set('users/' + id, { name: T('تواصل'), email: OFFICIAL_EMAIL, official: true, verified: true, about: T('الحساب الرسمي لتطبيق تواصل'), photoUrl: '', phone: '', isOnline: false, showLastSeen: false, readReceipts: false, blocked: [], createdAt: when, lastSeen: when }, true);
+    S.loaded = {}; S.route = ''; await route(); toast(T('استُعيد الحساب الرسمي'), 'good');
+  } catch (x) { toast(x.message || T('فشلت الاستعادة'), 'bad'); }
 };
 A.offmake = async () => {
   const when = new Date($('#od').value || Date.now());
@@ -2363,7 +2383,7 @@ A.offmake = async () => {
     }
     await DB.set('users/' + uid, { name: T('تواصل'), email: OFFICIAL_EMAIL, official: true, verified: true, about: T('الحساب الرسمي لتطبيق تواصل'), photoUrl: '', phone: '', isOnline: false, showLastSeen: false, readReceipts: false, blocked: [], createdAt: when, lastSeen: when });
     S.loaded = {}; S.route = ''; await route(); toast(T('أُنشئ الحساب الرسمي'), 'good');
-  } catch (x) { toast(/email-already/.test(x.code || '') ? T('البريد الرسمي مسجّل في Firebase مسبقاً. افتح Authentication وانسخ UID له ثم أنشئ مستند users/UID بحقل official=true من المستكشف.') : (x.message || T('فشل')), 'bad'); }
+  } catch (x) { toast(/email-already/.test(x.code || '') ? T('البريد الرسمي مسجّل في Firebase مسبقاً. استعده من بطاقة «استعادة حساب رسمي محذوف» أسفل الصفحة بنسخ UID من Authentication.') : (x.message || T('فشل')), 'bad'); }
 };
 A.bsend = async el => {
   const link = $('#bl').value.trim(), files = [...($('#bf').files || [])]; const off = el.dataset.id;
